@@ -248,6 +248,11 @@ SPECIAL_TRIGGERS = {
         "code builder",
         "math-abstraction",
         "math abstraction",
+        "method discovery",
+        "方法探索",
+        "方法不明确",
+        "方法未知",
+        "从数学推导构造方法",
         "mathematical abstraction",
         "evolutionary code",
         "frontier grader",
@@ -517,8 +522,9 @@ def roots_from_payload(data: dict[str, Any]) -> list[Path]:
         if isinstance(value, str) and value.strip():
             roots.append(Path(value))
     roots.append(Path.cwd())
-    default_project = Path(r"D:\work\pr_due_upload_files_20260317_220257")
-    roots.append(default_project)
+    default_project = os.environ.get("CODEX_RESEARCH_LOOP_PROJECT")
+    if default_project:
+        roots.append(Path(default_project))
     unique: list[Path] = []
     seen: set[str] = set()
     for root in roots:

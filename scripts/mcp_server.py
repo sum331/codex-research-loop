@@ -16,7 +16,7 @@ from typing import Any
 
 SCRIPT = Path(__file__).resolve().parent / "research_loop.py"
 SERVER_NAME = "codex-research-loop"
-SERVER_VERSION = "0.9.9"
+SERVER_VERSION = "1.0.0"
 
 
 def schema(properties: dict[str, Any], required: list[str] | None = None) -> dict[str, Any]:
@@ -29,6 +29,18 @@ def schema(properties: dict[str, Any], required: list[str] | None = None) -> dic
 
 
 TOOLS: list[dict[str, Any]] = [
+    {
+        "name": "research_method_discovery",
+        "description": "Start and resume mathematical method discovery. Use next, submit a model response at its revision, then evaluate against the frozen protocol.",
+        "inputSchema": schema({
+            "cwd": {"type": "string"}, "study": {"type": "string"},
+            "action": {"enum": ["start", "next", "submit", "evaluate", "unblock", "status", "report"]},
+            "question": {"type": "string"}, "goal": {"type": "string"}, "protocol": {"type": "string"},
+            "max_trials": {"type": "integer", "minimum": 1}, "revision": {"type": "integer"},
+            "context": {"type": "array", "items": {"type": "string"}}, "resolution": {"type": "string"},
+            "response": {"type": "object"}
+        }, ["cwd", "action"]),
+    },
     {
         "name": "research_loop_status",
         "description": "Show current project-local research loop status.",
@@ -838,6 +850,7 @@ TOOLS: list[dict[str, Any]] = [
             {
                 "cwd": {"type": "string"},
                 "write": {"type": "boolean"},
+                "read_only": {"type": "boolean", "description": "Read existing project records without changing them."},
                 "excerpt_chars": {"type": "integer"},
             },
             ["cwd"],
@@ -870,10 +883,12 @@ def add_option(command: list[str], flag: str, value: Any) -> None:
     command.extend([flag, str(value)])
 
 
-def run_cli(args: list[str]) -> tuple[int, str]:
+def run_cli(args: list[str], stdin_text: str | None = None) -> tuple[int, str]:
     proc = subprocess.run(
-        [sys.executable, str(SCRIPT), *args],
+        [sys.executable, "-X", "utf8", str(SCRIPT), *args],
         text=True,
+        encoding="utf-8",
+        input=stdin_text,
         capture_output=True,
         check=False,
     )
@@ -884,6 +899,16 @@ def run_cli(args: list[str]) -> tuple[int, str]:
 def tool_to_cli(name: str, args: dict[str, Any]) -> list[str]:
     cwd = args.get("cwd")
     command = ["--cwd", str(cwd)]
+    if name == "research_method_discovery":
+        action = args.get("action")
+        if action not in {"start", "next", "submit", "evaluate", "unblock", "status", "report"}:
+            raise ValueError("Unknown method-discovery action")
+        command.extend(["discover", action])
+        for key in ("study", "question", "goal", "max_trials", "protocol", "revision", "resolution"):
+            add_option(command, "--" + key.replace("_", "-"), args.get(key))
+        for path in args.get("context", []):
+            add_option(command, "--context", path)
+        return command
     if name == "research_loop_status":
         return [*command, "status"]
     if name == "research_storage_policy":
@@ -1550,6 +1575,8 @@ def tool_to_cli(name: str, args: dict[str, Any]) -> list[str]:
         command.append("resume")
         if as_bool(args.get("write")):
             command.append("--write")
+        if as_bool(args.get("read_only")):
+            command.append("--read-only")
         add_option(command, "--excerpt-chars", args.get("excerpt_chars"))
         return command
     if name == "research_loop_run":
@@ -1564,7 +1591,10 @@ def tool_to_cli(name: str, args: dict[str, Any]) -> list[str]:
 def call_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
     try:
         cli = tool_to_cli(name, args)
-        code, text = run_cli(cli)
+        if name == "research_method_discovery" and args.get("action") == "submit":
+            code, text = run_cli(cli, json.dumps(args["response"], ensure_ascii=True, allow_nan=False))
+        else:
+            code, text = run_cli(cli)
         return {
             "content": [{"type": "text", "text": text or "(no output)"}],
             "isError": code != 0,

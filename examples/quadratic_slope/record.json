@@ -1,0 +1,49 @@
+{
+  "question": "Given readings at x=0,1,3 with mean a+b*x+c*x^2 and independent zero-mean noise of known individual variances in [1,9], estimate b for every real a,b,c.",
+  "goal": "Give an unbiased method, derive its exact theoretical variance including independent repeats, and verify expectation and reported variance on reserved synthetic conditions.",
+  "frame": {
+    "objects": "At nodes x=(0,1,3) the observation vector is Y=X beta+epsilon with rows (1,x,x^2), beta=(a,b,c), diagonal error covariance V=diag(v0,v1,v3). A repeat supplies a fresh vector, and b is held fixed when pooling.",
+    "observables": "Readings (Y0,Y1,Y3) and their known individual variances in the same order. Synthetic panels supply beta and the full probability mass function only to the evaluator.",
+    "objective": "Construct b_hat with E[b_hat]=b for every real beta, and compute its actual central variance. Validate zero worst absolute bias and zero worst absolute variance-report error on exact finite-noise panels.",
+    "constraints": "Three fixed, distinct nodes. Use only observations and their known variances. Variances may change per node and per independent repeat. No higher moments, likelihood or Gaussian law supplied. Two candidates and 120 s per evaluation.",
+    "assumptions": [
+      "The quadratic is the exact conditional mean at the three nodes.",
+      "Errors have mean zero, finite specified variances in [1,9], and are independent across nodes and across repeats.",
+      "The known variances are fixed design inputs or the stated moments hold conditional on them."
+    ],
+    "routes": [
+      "Find a linear contrast that annihilates the constant and quadratic nuisance terms and has unit response to x; full rank decides identifiability.",
+      "Interpolate the full quadratic or combine the two neighboring secant slopes and differentiate the recovered mean polynomial at zero.",
+      "As a comparison, ignore curvature and estimate b from the first secant only. Also consider whether reweighting the saturated three-node fit can change the contrast."
+    ],
+    "discriminating_test": "Change c while keeping b fixed, permute strongly unequal variances, and enumerate independent asymmetric finite noise exactly. The first secant shifts by c. The valid contrast must keep the same expectation, while the reported variance must track the ordering of the variances."
+  },
+  "theory": {
+    "route": "Derive an exactly nuisance-orthogonal contrast from the three polynomial moments.",
+    "assumptions": [
+      "The means are exactly a+b*x+c*x^2 at the specified distinct nodes, with arbitrary a,b,c.",
+      "The three errors have conditional mean zero and covariance diag(v0,v1,v3) with known 1 <= vj <= 9; across-repeat covariance vanishes when taking an arithmetic mean.",
+      "Units of the coefficients correspond to the numerical coordinate x used here. Only linear single-triplet uniqueness is claimed."
+    ],
+    "claim": "The unique linear unbiased estimator is (-8*Y0+9*Y1-Y3)/6 with variance (64*v0+81*v1+v3)/36. For m independent triplets with common b the unweighted mean has variance sum(Vr)/m^2.",
+    "derivation": [
+      "Write T=w0*Y0+w1*Y1+w3*Y3. Its expectation is a(w0+w1+w3)+b(w1+3*w3)+c(w1+9*w3). The three coefficient identities needed for all real parameters are 0,1,0 respectively.",
+      "Subtract w1+3*w3=1 from w1+9*w3=0: w3=-1/6; then w1=3/2 and w0=-4/3. The design matrix has determinant 6, so these weights are unique among linear estimators, including variance-dependent choices at each fixed variance vector.",
+      "Substitution gives E[T]=b. Independence sets off-diagonal covariances to zero, so Var(T)=sum(wj^2*vj)=(64*v0+81*v1+v3)/36. At equal variance v this is 73*v/18. Its minimum and maximum over [1,9]^3 are 73/18 and 73/2.",
+      "For independent repetitions T_r with common expectation b, linearity gives E[sum(T_r)/m]=b. The cross covariances vanish, giving Var(sum(T_r)/m)=sum(V_r)/m^2, which reduces to V/m for identical variance vectors."
+    ],
+    "method": "Accept readings and known variances in order 0,1,3; compute the integer dot products and divide by 6 and 36 respectively. For repeated measurements average the values and sum the reported variances divided by the square of the repeat count. Use Fraction to preserve exact arithmetic on the synthetic protocol.",
+    "prediction": "All tested central variance-report gaps and biases are exactly 0, in variance and slope units respectively, on both panels. At v=(1,4,9), V=397/36. With zero error and (a,b,c)=(2,3,1), readings (2,6,20) yield exactly 3.",
+    "falsifier": "A nonzero bias for any basis polynomial or a variance mismatch for independent noise would refute the implemented formula. Correlated noise adds covariance terms and a cubic contribution d*x^3 would shift the estimate by -3*d, both outside the stated model.",
+    "change": "The measured first-secant control had worst absolute bias 7 with exact variance reporting and 968 enumerated single outcomes. Eliminating the curvature term targets precisely that failure.",
+    "parent": null
+  },
+  "review": {
+    "decision": "advance",
+    "reason": "Solving the basis-moment equations establishes unbiasedness for every real a,b,c and every zero-mean law. Uniqueness follows for linear estimators at fixed v. The finite panels can verify the program and examples; the moment proof supplies the unrestricted parameter statement.",
+    "boundary_case": "With v0=v1=v3=v the squared weights sum to 73/18; varying v0 by one changes variance by 16/9 and varying v3 by one changes it by only 1/36. With perfectly common noise of variance v the contrast cancels it, whereas the independent-error formula is positive. This exhibits why covariance information matters outside the model. Equal independent repeats correctly reduce the variance by the number of repeats.",
+    "independent_check": "Use adjacent secants S01=Y1-Y0 and S13=(Y3-Y1)/2. Their means are b+c and b+4c. The combination (4*S01-S13)/3 has mean b and reproduces exactly (-8,9,-1)/6. Adjacent secants share Y1, so their covariance is -v1/2. Expanding Var[(4*S01-S13)/3]=[16*(v0+v1)+(v3+v1)/4+4*v1]/9 recovers (64*v0+81*v1+v3)/36."
+  },
+  "correspondence": "estimate computes the integer numerator of the contrast and the squared-coefficient variance numerator from the corresponding derivation. mean_repeats sums each run's exact variance and divides by m^2 while dividing the point-estimate sum by m. Rational inputs use exact Fraction arithmetic. The JSON entry point accepts either one measured triplet or a list of independent triplets.",
+  "protocol_id": "809d1d93e315df0661f1c671975232747090596919ec62381c22bd327a92336c"
+}

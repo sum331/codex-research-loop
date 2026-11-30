@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -13,6 +14,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
 
 
 def load_module(name: str, path: Path):
@@ -103,8 +105,8 @@ class DeepLoopSubagentTests(unittest.TestCase):
         source_skill = (ROOT / "skills" / "research-loop" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("$env:CODEX_RESEARCH_LOOP_HOME", portable_skill)
         self.assertIn("$env:CODEX_RESEARCH_LOOP_HOME", source_skill)
-        self.assertNotIn("C:\\Users\\ASUS\\plugins\\codex-research-loop", portable_skill)
-        self.assertNotIn("C:\\Users\\ASUS\\plugins\\codex-research-loop", source_skill)
+        self.assertNotRegex(portable_skill, r'(?i)[a-z]:[\\/]users[\\/][^\\/]+[\\/]')
+        self.assertNotRegex(source_skill, r'(?i)[a-z]:[\\/]users[\\/][^\\/]+[\\/]')
 
         manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
         self.assertIn("research-loop", manifest["packaged_skills"])
@@ -292,11 +294,11 @@ class DeepLoopSubagentTests(unittest.TestCase):
 
         self.assertEqual(payload["stable_trigger_preset"]["id"], "hard_problem_advancement")
         self.assertEqual(payload["execution_profile"]["id"], "research_experiment_loop")
-        self.assertIn("lower-sample-count sampling scheme", payload["expanded_input"])
-        self.assertIn("matched precision", payload["expanded_input"])
+        self.assertIn("active project question", payload["expanded_input"])
+        self.assertNotIn("matched precision", payload["expanded_input"])
         for mode in [
             "hard_problem_advancement",
-            "sampling_strategy_optimization",
+            "method_discovery",
             "deep_analysis",
             "mathematical_modeling",
             "divergent_reasoning",
@@ -320,7 +322,8 @@ class DeepLoopSubagentTests(unittest.TestCase):
             self.assertIn(node, agent["mandatory_internal_nodes"])
         self.assertTrue(agent["no_user_confirmation_needed"])
         self.assertIn("Stable trigger preset: hard_problem_advancement", prompt)
-        self.assertIn("low-sample sampling scheme", prompt)
+        self.assertIn("run method discovery", prompt.lower())
+        self.assertNotIn("matched precision", prompt.lower())
         self.assertIn("escalate_problem_loop", prompt)
 
     def test_route_builds_autopilot_trigger_plan_for_one_shot_goal(self):
@@ -393,6 +396,7 @@ class DeepLoopSubagentTests(unittest.TestCase):
         self.assertEqual(normalized["stable_trigger_preset"]["id"], "hard_problem_advancement")
         for chain in ["P10", "P5", "P6", "P8", "P4", "P3"]:
             self.assertIn(chain, plan["sequence"])
+        self.assertIn("research_method_discovery", tool_ids)
         self.assertIn("research_problem_loop", tool_ids)
         self.assertIn("research_hypothesis_portfolio", tool_ids)
         self.assertIn("research_harness_registry", tool_ids)
@@ -420,7 +424,8 @@ class DeepLoopSubagentTests(unittest.TestCase):
             payload = research_loop.build_autopilot_payload(args, cwd, state, passport)
 
         self.assertEqual(payload["goal"], "开始困难问题推进")
-        self.assertIn("lower-sample-count sampling scheme", payload["routing_goal"])
+        self.assertIn("active project question", payload["routing_goal"])
+        self.assertIn("matched precision", research_loop.expand_prompt_architect_input("开始低样本采样方案推进")[0])
         self.assertEqual(payload["expanded_goal"], payload["routing_goal"])
         self.assertEqual(payload["normalized_input"]["stable_trigger_preset"]["id"], "hard_problem_advancement")
         self.assertEqual(payload["trigger_plan"]["mode"], "one_shot_autopilot")
@@ -1065,6 +1070,118 @@ class DeepLoopSubagentTests(unittest.TestCase):
         self.assertEqual(payload["gate"]["decision"], "route_next")
         self.assertAlmostEqual(payload["gate"]["quality_score"], 0.96)
         self.assertIn(str(report_path), payload["continuation_contract"]["artifact_refs"])
+
+    def test_harness_evidence_cannot_pass_with_empty_or_failed_results(self):
+        invalid_or_failed = (
+            [],
+            {},
+            {"status": "planned", "commands": ["python analyze.py"]},
+            {"summary": {"case_count": 3}},
+            {"summary": {"passed": False}},
+            {"summary": {"pass_rate": 0.5, "weighted_score": 0.99}},
+            {"summary": {"case_count": 3, "pass_count": 2, "pass_rate": 1.0}},
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = Path(tmp)
+            report = cwd / "report.json"
+            for value in invalid_or_failed:
+                with self.subTest(value=value):
+                    report.write_text(json.dumps(value), encoding="utf-8")
+                    result = research_loop.build_deep_loop_payload(
+                        deep_args(
+                            current_subchain="P5",
+                            next_subchain=["P6"],
+                            gate_result="pass",
+                            quality_score=1.0,
+                            harness_report=[str(report)],
+                        ),
+                        cwd,
+                        minimal_state("EXECUTION"),
+                        minimal_passport(),
+                    )
+                    self.assertEqual(result["harness_evidence"]["gate_result"], "fail")
+                    self.assertEqual(result["gate_input"]["effective_gate_result"], "fail")
+                    self.assertNotEqual(result["gate"]["decision"], "route_next")
+
+    def test_harness_score_limits_the_manual_gate_score(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = Path(tmp)
+            report = cwd / "report.json"
+            report.write_text(
+                json.dumps({"summary": {"case_count": 3, "pass_count": 3, "weighted_score": 0.5}}),
+                encoding="utf-8",
+            )
+            result = research_loop.build_deep_loop_payload(
+                deep_args(
+                    current_subchain="P5",
+                    next_subchain=["P6"],
+                    gate_result="pass",
+                    quality_score=1.0,
+                    pass_threshold=0.8,
+                    harness_report=[str(report)],
+                ),
+                cwd,
+                minimal_state("EXECUTION"),
+                minimal_passport(),
+            )
+        self.assertEqual(result["gate"]["quality_score"], 0.5)
+        self.assertNotEqual(result["gate"]["decision"], "route_next")
+
+    def test_read_only_resume_uses_local_files_after_project_move(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = Path(tmp)
+            state = research_loop.init_project(cwd, "ANALYSIS")
+            state["latest_handoff"] = r"Z:\old\project\.research-loop\handoffs\state.md"
+            state["latest_checkpoint"] = "/old/project/.research-loop/checkpoints/missing.md"
+            research_loop.write_json(research_loop.state_path(cwd), state)
+            handoff = research_loop.handoffs_root(cwd) / "state.md"
+            checkpoint = research_loop.checkpoints_root(cwd) / "recent.md"
+            handoff.write_text("Local handoff evidence.", encoding="utf-8")
+            checkpoint.write_text("Local checkpoint evidence.", encoding="utf-8")
+            tracked = [research_loop.state_path(cwd), research_loop.passport_path(cwd)]
+            before = [(path.read_bytes(), path.stat().st_mtime_ns) for path in tracked]
+
+            with mock.patch("sys.stdout", new_callable=io.StringIO) as stdout:
+                exit_code = research_loop.main(["--cwd", tmp, "resume", "--read-only"])
+
+            self.assertEqual(exit_code, 0)
+            self.assertIn("Local handoff evidence.", stdout.getvalue())
+            self.assertIn("Local checkpoint evidence.", stdout.getvalue())
+            self.assertEqual([(path.read_bytes(), path.stat().st_mtime_ns) for path in tracked], before)
+
+    def test_read_only_resume_leaves_missing_workspace_absent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "missing"
+            with mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                exit_code = research_loop.main(["--cwd", str(project), "resume", "--read-only"])
+            self.assertEqual(exit_code, 2)
+            self.assertIn("state is missing or invalid", stderr.getvalue())
+            self.assertFalse(project.exists())
+
+    def test_project_install_copies_a_self_contained_skill(self):
+        installer = load_module("install_project_skill_under_test", ROOT / "scripts" / "install_project_skill.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = Path(tmp).resolve()
+            target = installer.install_project_skill(cwd)
+            self.assertEqual(target, cwd / ".agents" / "skills" / "research-loop")
+            self.assertEqual(
+                (target / "SKILL.md").read_bytes(),
+                (ROOT / "skills" / "research-loop" / "SKILL.md").read_bytes(),
+            )
+            self.assertTrue((target / "references" / "command-reference.md").is_file())
+            with self.assertRaises(FileExistsError):
+                installer.install_project_skill(cwd)
+            self.assertFalse(research_loop.loop_root(cwd).exists())
+            research_loop.init_project(cwd)
+            completed = subprocess.run(
+                [sys.executable, str(target / "scripts" / "research_loop.py"), "resume", "--read-only"],
+                cwd=cwd,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            self.assertIn("Research Loop Resume Brief", completed.stdout)
 
     def test_every_subchain_has_head_agent_contract(self):
         self.assertEqual(set(research_loop.SUBCHAIN_AGENT_SPECS), set(research_loop.DEEP_LOOP_SUBCHAIN_BY_ID))

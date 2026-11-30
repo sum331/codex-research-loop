@@ -1136,7 +1136,7 @@ PROMPT_ARCHITECT_PRESETS: list[dict[str, Any]] = [
             "\u56f0\u96be\u95ee\u9898\u63a8\u8fdb",
         ],
         "expanded_prompt": (
-            "Continue advancing the construction of a lower-sample-count sampling scheme under matched precision. "
+            "Use the active project question and its stated acceptance goal. Run method discovery with discover. "
             "Run unattended and automatically execute the next available step. Perform deep analysis before convergence. "
             "When blockers, unclear root causes, weak evidence, repeated failures, or high-risk assumptions appear, open the Research Council, "
             "Adversarial Gate, Arbiter, and P10 problem-loop to summarize, diagnose, and push the work forward. "
@@ -1147,7 +1147,7 @@ PROMPT_ARCHITECT_PRESETS: list[dict[str, Any]] = [
         "modes": [
             "prompt_architecture",
             "hard_problem_advancement",
-            "sampling_strategy_optimization",
+            "method_discovery",
             "deep_analysis",
             "mathematical_modeling",
             "divergent_reasoning",
@@ -1173,6 +1173,17 @@ PROMPT_ARCHITECT_PRESETS: list[dict[str, Any]] = [
         ],
     },
 ]
+
+_sampling_preset = dict(PROMPT_ARCHITECT_PRESETS[0])
+_sampling_preset.update(
+    id="matched_precision_sampling",
+    name="Matched-precision sampling design",
+    triggers=["开始低样本采样方案推进", "matched-precision sampling advancement"],
+    modes=[*PROMPT_ARCHITECT_PRESETS[0]["modes"], "sampling_strategy_optimization"],
+    expanded_prompt="Construct a lower-sample-count sampling scheme under matched precision. "
+                    + PROMPT_ARCHITECT_PRESETS[0]["expanded_prompt"],
+)
+PROMPT_ARCHITECT_PRESETS.insert(0, _sampling_preset)
 
 EXECUTION_PROFILE_DEFS: dict[str, dict[str, Any]] = {
     "standard_loop": {
@@ -2000,10 +2011,11 @@ def orphan_workspace(data: dict[str, Any]) -> Path:
     return path.resolve()
 
 
-def resolve_workspace(path_value: str | None) -> Path:
+def resolve_workspace(path_value: str | None, *, create: bool = True) -> Path:
     path = Path(path_value).expanduser() if path_value else Path.cwd()
     path = path.resolve()
-    ensure_dir(path)
+    if create:
+        ensure_dir(path)
     return path
 
 
@@ -2251,12 +2263,15 @@ def migrate_passport(cwd: Path, state: dict[str, Any], passport: dict[str, Any])
     return passport
 
 
-def load_state(cwd: Path) -> dict[str, Any]:
+def load_state(cwd: Path, *, persist: bool = True) -> dict[str, Any]:
     state = read_json(state_path(cwd), None)
     if not isinstance(state, dict):
+        if not persist:
+            raise ValueError(f"Research loop state is missing or invalid: {state_path(cwd)}")
         state = default_state(cwd)
     state = migrate_state(cwd, state)
-    write_json(state_path(cwd), state)
+    if persist:
+        write_json(state_path(cwd), state)
     return state
 
 
@@ -2265,12 +2280,15 @@ def save_state(cwd: Path, state: dict[str, Any]) -> None:
     write_json(state_path(cwd), state)
 
 
-def load_passport(cwd: Path, state: dict[str, Any]) -> dict[str, Any]:
+def load_passport(cwd: Path, state: dict[str, Any], *, persist: bool = True) -> dict[str, Any]:
     passport = read_json(passport_path(cwd), None)
     if not isinstance(passport, dict):
+        if not persist:
+            raise ValueError(f"Research loop passport is missing or invalid: {passport_path(cwd)}")
         passport = default_passport(cwd, state)
     passport = migrate_passport(cwd, state, passport)
-    write_json(passport_path(cwd), passport)
+    if persist:
+        write_json(passport_path(cwd), passport)
     return passport
 
 
@@ -3207,7 +3225,7 @@ def classify_execution_profile(task_type: str, passport: dict[str, Any], intent:
     targets = target_values(passport)
     profile_id = "standard_loop"
     preset = prompt_architect_preset(intent)
-    if (preset or {}).get("id") == "hard_problem_advancement":
+    if (preset or {}).get("id") in {"hard_problem_advancement", "matched_precision_sampling"}:
         profile_id = "research_experiment_loop"
     elif task_type in {"design_compliance", "execution", "analysis_visualization"} or any(token in text for token in RESEARCH_EXPERIMENT_KEYWORDS):
         profile_id = "research_experiment_loop"
@@ -3628,6 +3646,11 @@ def build_chain_trigger_plan(
     needs_math = needs_math or deep_architect or "mathematical_modeling" in architect_modes
     needs_divergence = needs_divergence or deep_architect or "divergent_reasoning" in architect_modes
     high_autonomy = one_shot_goal_requested(intent, task_type, passport) or "unattended_execution" in architect_modes
+    if "method_discovery" in architect_modes or text_has_any((intent or "").lower(), ["method discovery", "method is unknown", "method unknown", "方法探索", "方法未知", "方法不明确"]):
+        actions.append(trigger_action(node_id="method-discovery", subchain="P4",
+                                      action="Start or resume discover for the actual question and acceptance goal",
+                                      reason="Derive, implement and evaluate testable methods under a frozen protocol.",
+                                      mcp_tool="research_method_discovery"))
     for index, subchain_id in enumerate(sequence, start=1):
         prefix = f"auto-{index:02d}-{subchain_id.lower()}"
         if subchain_id == "P1":
@@ -4131,8 +4154,8 @@ def architected_prompt_text(
             "- Use hypothesis-portfolio to produce rival explanations, predictions, falsifiers, and the next discriminating test.",
             "- Use math-abstraction for quantitative or proof-like parts: objects, definitions, assumptions, subgoals, lemma/dependency graph, and verifier plan.",
             "- Use adversarial review to attack premature convergence, hidden assumptions, unsupported evidence, invalid metrics, and non-reproducible claims.",
-            "- For hard problem advancement, keep the core objective, low-sample sampling scheme, matched-precision gate, unresolved assumptions, and next discriminating validation test explicit.",
-            "- For sampling strategy optimization, compare sample efficiency, precision parity, variance, robustness, cost, and failure modes before accepting a candidate scheme.",
+            "- For hard problem advancement, run method discovery against the active project question, assumptions, and acceptance goal.",
+            *(["- For sampling strategy optimization, compare sample efficiency at matched precision, robustness and cost."] if "sampling_strategy_optimization" in modes else []),
             "",
             "Execution and gate contract:",
             "- Run normalize/route before domain work, then follow the generated P1-P10 Head Agent contract.",
@@ -5028,6 +5051,8 @@ def harness_evidence_from_payload(report_path: Path, payload: Any) -> dict[str, 
     summary, source = extract_harness_summary(payload)
     results = source.get("results") if isinstance(source, dict) else None
     failed_cases = failed_cases_from_results(results)
+    if not failed_cases and isinstance(summary.get("failed_cases"), list):
+        failed_cases = [case for case in summary["failed_cases"] if isinstance(case, dict)]
     failures_by_tag: dict[str, int] = {}
     merge_failure_tags(failures_by_tag, summary.get("failures_by_tag"))
     if not failures_by_tag:
@@ -5036,12 +5061,21 @@ def harness_evidence_from_payload(report_path: Path, payload: Any) -> dict[str, 
     pass_count = coerce_int(summary.get("pass_count"))
     pass_rate = normalize_report_metric(summary.get("pass_rate"))
     weighted_score = normalize_report_metric(summary.get("weighted_score"))
-    if case_count is None and isinstance(results, list):
-        case_count = len(results)
-    if pass_count is None and case_count is not None:
+    result_count = sum(isinstance(result, dict) for result in results) if isinstance(results, list) else 0
+    if case_count is None and result_count:
+        case_count = result_count
+    if pass_count is None and case_count and result_count == case_count:
         pass_count = max(0, case_count - len(failed_cases))
-    if pass_rate is None and case_count:
-        pass_rate = (pass_count or 0) / case_count
+    if case_count and pass_count is not None:
+        counted_pass_rate = pass_count / case_count
+        pass_rate = counted_pass_rate if pass_rate is None else min(pass_rate, counted_pass_rate)
+    passed = summary.get("passed")
+    if pass_rate is None and weighted_score is None and not isinstance(passed, bool) and not failures_by_tag:
+        return {
+            "report_path": psafe(report_path),
+            "status": "unparsed",
+            "errors": ["Harness report has no recorded check results."],
+        }
     quality_score = weighted_score if weighted_score is not None else pass_rate
     latency = coerce_float(summary.get("avg_latency_or_runtime"))
     if latency is None:
@@ -5050,7 +5084,7 @@ def harness_evidence_from_payload(report_path: Path, payload: Any) -> dict[str, 
     for key in ["report", "json_report", "markdown_report", "paragraph_audit"]:
         if payload.get(key):
             report_paths.append(str(payload[key]))
-    has_failures = bool(failures_by_tag) or bool(failed_cases) or (pass_rate is not None and pass_rate < 1.0)
+    has_failures = passed is False or bool(failures_by_tag) or bool(failed_cases) or (pass_rate is not None and pass_rate < 1.0)
     status = "fail" if has_failures else "pass"
     return {
         "report_path": psafe(report_path),
@@ -5083,7 +5117,9 @@ def collect_harness_evidence(cwd: Path, report_values: list[str] | None) -> dict
         except Exception as exc:  # noqa: BLE001 - evidence adapter must report bad reports.
             errors.append(f"Cannot parse harness report {psafe(report_path)}: {type(exc).__name__}: {exc}")
             continue
-        evidence_items.append(harness_evidence_from_payload(report_path, payload))
+        item = harness_evidence_from_payload(report_path, payload)
+        evidence_items.append(item)
+        errors.extend(f"{psafe(report_path)}: {error}" for error in item.get("errors") or [])
     failure_tags: dict[str, int] = {}
     report_paths: list[str] = []
     failed_cases: list[dict[str, Any]] = []
@@ -5097,13 +5133,12 @@ def collect_harness_evidence(cwd: Path, report_values: list[str] | None) -> dict
         quality = normalize_report_metric(item.get("quality_score"))
         if quality is not None:
             quality_scores.append(quality)
-        if item.get("case_count") is not None:
-            case_count += int(item.get("case_count") or 0)
-        if item.get("pass_count") is not None:
-            pass_count += int(item.get("pass_count") or 0)
+        if item.get("case_count") is not None and item.get("pass_count") is not None:
+            case_count += int(item["case_count"])
+            pass_count += int(item["pass_count"])
     pass_rate = (pass_count / case_count) if case_count else None
     quality_score = min(quality_scores) if quality_scores else pass_rate
-    has_failures = bool(errors) or bool(failure_tags) or bool(failed_cases) or (pass_rate is not None and pass_rate < 1.0)
+    has_failures = bool(errors) or any(item.get("status") == "fail" for item in evidence_items)
     summary_bits = []
     if pass_rate is not None:
         summary_bits.append(f"pass_rate={pass_rate:.3f}")
@@ -7205,10 +7240,9 @@ def build_deep_loop_payload(args: argparse.Namespace, cwd: Path, state: dict[str
     current = deep_loop_subchain(graph, args.current_subchain)
     depth = merge_depth(str(current.get("depth", "L0")), str(graph.get("depth_level", "L0")))
     profile = passport.get("profile") or {}
-    quality_score = normalize_quality_score(args.quality_score)
     harness_evidence = collect_harness_evidence(cwd, list(getattr(args, "harness_report", None) or []))
-    if quality_score is None:
-        quality_score = normalize_report_metric(harness_evidence.get("quality_score"))
+    scores = [normalize_quality_score(args.quality_score), normalize_report_metric(harness_evidence.get("quality_score"))]
+    quality_score = min((score for score in scores if score is not None), default=None)
     threshold = normalize_quality_score(args.pass_threshold) if args.pass_threshold is not None else deep_loop_pass_threshold(depth, profile)
     max_rounds = int(args.max_rounds or deep_loop_round_limit(depth))
     round_index = int(args.round_index or (deep_loop_existing_round_count(cwd, str(current.get("id"))) + 1))
@@ -7218,8 +7252,9 @@ def build_deep_loop_payload(args: argparse.Namespace, cwd: Path, state: dict[str
     for report_path in harness_evidence.get("reports") or []:
         append_unique(artifacts, str(report_path))
     effective_gate_result = str(args.gate_result)
-    if effective_gate_result == "auto" and harness_evidence.get("gate_result") in {"pass", "fail"}:
-        effective_gate_result = str(harness_evidence["gate_result"])
+    harness_result = harness_evidence["gate_result"]
+    if effective_gate_result == "auto" or (effective_gate_result == "pass" and harness_result == "fail"):
+        effective_gate_result = harness_result
     result_summary = args.result_summary
     if harness_evidence.get("summary"):
         result_summary = "\n\n".join(part for part in [result_summary, f"Harness evidence: {harness_evidence['summary']}"] if part)
@@ -13355,14 +13390,34 @@ def latest_file(root: Path, pattern: str = "*.md") -> Path | None:
     return files[0] if files else None
 
 
+def resume_history_file(root: Path, recorded: str | None) -> Path | None:
+    if recorded:
+        # A moved workspace can hold absolute paths written on another OS.
+        name = Path(recorded.replace("\\", "/")).name
+        local = root / name
+        if local.is_file():
+            return local
+    return latest_file(root)
+
+
 def command_resume(args: argparse.Namespace) -> int:
-    cwd = resolve_workspace(args.cwd)
-    init_project(cwd)
-    state = load_state(cwd)
-    passport = load_passport(cwd, state)
+    read_only = getattr(args, "read_only", False)
+    cwd = resolve_workspace(args.cwd, create=not read_only)
+    search_records = []
+    for record in sorted((loop_root(cwd) / "method-search").glob("*/state.json")):
+        study_record = read_json(record, {})
+        if study_record:
+            search_records.append(f"- {record.parent.name}: {study_record.get('question')} | {study_record.get('phase')} | discover next --study {record.parent.name}")
+    if read_only and search_records and not state_path(cwd).is_file():
+        print("\\n".join(["# Method discovery", "", *search_records]))
+        return 0
+    if not read_only:
+        init_project(cwd)
+    state = load_state(cwd, persist=not read_only)
+    passport = load_passport(cwd, state, persist=not read_only)
     profile = passport.get("profile") or {}
-    handoff = Path(state["latest_handoff"]) if state.get("latest_handoff") else latest_file(handoffs_root(cwd))
-    checkpoint = Path(state["latest_checkpoint"]) if state.get("latest_checkpoint") else latest_file(checkpoints_root(cwd))
+    handoff = resume_history_file(handoffs_root(cwd), state.get("latest_handoff"))
+    checkpoint = resume_history_file(checkpoints_root(cwd), state.get("latest_checkpoint"))
     lines = [
         "# Research Loop Resume Brief",
         "",
@@ -13409,10 +13464,12 @@ def command_resume(args: argparse.Namespace) -> int:
             lines.append(f"- [{item.get('status')}] {item.get('text')} ({item.get('id')})")
     else:
         lines.append("- (No active next actions recorded.)")
+    if search_records:
+        lines.extend(["", "## Method discovery", "", *search_records])
     if handoff and handoff.exists():
-        lines.extend(["", "## Latest Handoff Excerpt", "", text_excerpt(handoff, args.excerpt_chars)])
+        lines.extend(["", "## Latest Handoff Excerpt", "", f"`{handoff}`", "", text_excerpt(handoff, args.excerpt_chars)])
     if checkpoint and checkpoint.exists():
-        lines.extend(["", "## Latest Checkpoint Excerpt", "", text_excerpt(checkpoint, args.excerpt_chars)])
+        lines.extend(["", "## Latest Checkpoint Excerpt", "", f"`{checkpoint}`", "", text_excerpt(checkpoint, args.excerpt_chars)])
     output = "\n".join(lines).rstrip() + "\n"
     if args.write:
         path = reports_root(cwd) / f"{timestamp()}-resume-brief.md"
@@ -14132,6 +14189,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--cwd", help="Project directory. Defaults to current directory.")
     sub = parser.add_subparsers(dest="command_name", required=True)
 
+    from method_discovery import register as register_discovery
+    register_discovery(sub)
+
     p_init = sub.add_parser("init", help="Initialize .research-loop in a project.")
     p_init.add_argument("--stage", help=f"Initial stage. Allowed: {', '.join(STAGES)}")
     p_init.add_argument("--storage-style", choices=["adaptive", "canonical", "minimal", "loop-local"], default=None, help="Storage policy style for new or rebuilt project layouts.")
@@ -14640,7 +14700,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_claim_evidence.set_defaults(func=command_claim_evidence)
 
     p_resume = sub.add_parser("resume", help="Print or write a resume brief for a future thread.")
-    p_resume.add_argument("--write", action="store_true", help="Write the resume brief under .research-loop/reports.")
+    resume_mode = p_resume.add_mutually_exclusive_group()
+    resume_mode.add_argument("--write", action="store_true", help="Write the resume brief under .research-loop/reports.")
+    resume_mode.add_argument("--read-only", action="store_true", help="Read an existing project without creating or updating state.")
     p_resume.add_argument("--excerpt-chars", type=int, default=2400, help="Max chars from latest handoff/checkpoint.")
     p_resume.set_defaults(func=command_resume)
 

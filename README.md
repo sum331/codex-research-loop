@@ -3,7 +3,24 @@
 Codex Research Loop is a personal Codex plugin for reusable, project-local
 scientific workflow orchestration.
 
-It provides:
+## 在现有科研项目中启用
+
+目标明确、方法待探索时，可以直接使用 [中文工作流与评测接口](skills/research-loop/references/method-discovery.md)。要求 Python 3.10 或更新版本。在本仓库目录执行：
+
+```powershell
+python scripts/install_project_skill.py --project "D:\\Research"
+```
+
+在该研究项目的 Codex 会话中说明问题、目标、数据和预算，使用“开始困难问题推进”。已有项目级安装可给安装命令加上 `--upgrade`，旧版文件会保存于项目的 `.agents/research-loop-backups/`。可重放的双通道问题带有独立的开发和确认数据：
+
+```powershell
+python examples/correlated_channels/replay.py --project "./demo-run"
+```
+
+两项合成问题的推导、实测和适用范围见[验证记录](docs/reports/method-discovery-validation-20261130.md)。
+
+## Features
+
 
 - Project-local research state under `.research-loop/`.
 - Natural-language prompt normalization and multi-path task routing.
@@ -11,10 +28,7 @@ It provides:
   analysis" or "unattended" into chain-forcing prompts for deep-loop,
   mathematical abstraction, divergent hypotheses, adversarial review, P10
   escalation readiness, and watchdog continuation.
-- Stable hard-problem shortcut: `开始困难问题推进` expands into unattended
-  low-sample sampling-strategy advancement with deep analysis, expert/P10
-  escalation readiness, math abstraction, harness registration, and
-  experiment-runner validation.
+- Executable method discovery for a known goal with an unknown solution. See [the research workflow](skills/research-loop/references/method-discovery.md).
 - One-shot `autopilot` that turns a rough goal into a P1-P10 execution chain,
   primes control-plane records, and can start watchdog-supervised unattended
   execution without repeated confirmation.
@@ -55,6 +69,28 @@ It provides:
   hook scripts, installer, and portable-package manifests.
 
 ## Installation And API Pairing
+
+For GPT-6.2 in Codex, start with the project-scoped skill and CLI. From this
+repository, use the following command with an existing project directory.
+
+```powershell
+python scripts/install_project_skill.py --project "D:\Research\MyProject"
+```
+
+Codex discovers the skill from the project's `.agents/skills/research-loop/`
+directory. Open the project in Codex and invoke `$research-loop` for a handoff
+or a persistent research task. In a project with existing loop records, run
+the installed CLI to verify that the project can be resumed.
+
+```powershell
+python .agents/skills/research-loop/scripts/research_loop.py resume --read-only
+```
+
+This install copies the skill, command reference, and CLI into the selected
+project. Use a native Codex Goal for continuation when available and keep the
+acceptance criteria, experiment evidence, and handoffs in `.research-loop/`.
+Use the full portable installation below for MCP and opt-in legacy routing
+or lifecycle hooks.
 
 After installing or cloning the plugin, pair an external DeepSeek API key only
 when you want the optional supervisor layer:
@@ -112,11 +148,11 @@ configuration still complete.
 ## Quick Smoke Test
 
 ```powershell
-python scripts/research_loop.py --cwd "D:\Loop\scratch\research-loop-smoke" auto-loop-watchdog --goal "smoke test" --skip-validate --skip-deep-loop --test-command "cmd /c exit /b 0" --format json
-python scripts/research_loop.py --cwd "D:\Loop\scratch\prompt-architect-smoke" prompt-architect --input "Deep analysis with mathematical modeling, divergent hypotheses, adversarial review, and unattended continuation" --write --format json
-python scripts/research_loop.py --cwd "D:\Loop\scratch\hard-problem-smoke" prompt-architect --input "开始困难问题推进" --write --format json
-python scripts/research_loop.py --cwd "D:\Loop\scratch\autopilot-smoke" autopilot --goal "Complete this research task end-to-end and produce the final report" --prime --write --format json
-python scripts/research_loop.py --cwd "D:\Loop\scratch\hard-problem-autopilot" autopilot --goal "开始困难问题推进" --prime --write --format json
+python scripts/research_loop.py --cwd ".\scratch\research-loop-smoke" auto-loop-watchdog --goal "smoke test" --skip-validate --skip-deep-loop --test-command "cmd /c exit /b 0" --format json
+python scripts/research_loop.py --cwd ".\scratch\prompt-architect-smoke" prompt-architect --input "Deep analysis with mathematical modeling, divergent hypotheses, adversarial review, and unattended continuation" --write --format json
+python scripts/research_loop.py --cwd ".\scratch\hard-problem-smoke" prompt-architect --input "开始困难问题推进" --write --format json
+python scripts/research_loop.py --cwd ".\scratch\autopilot-smoke" autopilot --goal "Complete this research task end-to-end and produce the final report" --prime --write --format json
+python scripts/research_loop.py --cwd ".\scratch\hard-problem-autopilot" autopilot --goal "开始困难问题推进" --prime --write --format json
 ```
 
 ## Prompt Architect Head Agent
@@ -131,13 +167,7 @@ Adversarial Gate, and `P10` problem-loop readiness. When the input says
 "unattended", it adds autopilot/watchdog continuation rules and the human pause
 boundary.
 
-When the input is exactly or includes `开始困难问题推进`, the Prompt Architect
-treats it as a stable preset for the user's recurring difficult-research task:
-continue a matched-precision, lower-sample-count sampling scheme; run
-unattended; force deep analysis, divergent hypotheses, adversarial review,
-Research Council, Arbiter, P10/problem-loop readiness, math abstraction, harness
-registration, and experiment-runner validation; and do not ask for manual
-continuation while an executable next action exists.
+The shortcut `开始困难问题推进` uses the active project question. The explicit preset `开始低样本采样方案推进` requests a lower-sample-count design at matched precision.
 
 ```powershell
 python scripts/research_loop.py --cwd "D:\Project" prompt-architect `

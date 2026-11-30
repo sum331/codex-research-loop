@@ -1,0 +1,24 @@
+{
+  "interface": "Provide candidate.py exposing estimate(readings, variances) -> (estimate, variance) and mean_repeats(pairs) -> (mean estimate, variance of the arithmetic mean). Each readings/variances vector is ordered x=0,1,3. Inputs are fractions.Fraction in this judge. Independent repeats share b but may have different variances. Report actual central variance in squared units.",
+  "evaluator": "evaluate.py",
+  "math_checker": "check.py",
+  "math_scope": "Finite exact rational checks for responses to 1,x,x^2, one-coordinate impulses at two known variance triples, and the variance scale of a two-repeat mean. These checks do not claim a formal proof.",
+  "panels": {
+    "development": "development.json",
+    "confirmation": "confirmation.json"
+  },
+  "metrics": {
+    "max_abs_bias": {
+      "direction": "min",
+      "target": 0,
+      "min_gain": 1
+    },
+    "max_abs_variance_error": {
+      "direction": "min",
+      "target": 0,
+      "min_gain": 0
+    }
+  },
+  "inputs": [],
+  "timeout_seconds": 120
+}
